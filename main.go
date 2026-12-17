@@ -1,9 +1,9 @@
-// nordtv: self-contained WireGuard client for Tizen TVs (or any Linux): NordVPN (NordLynx, through its API) or
-// any provider or server from a wg-quick .conf (IPv4 only).
+// vpn: self-contained WireGuard client for Tizen TVs (or any Linux): NordVPN (NordLynx, through its API) or
+// any provider or server from a wg-quick .conf (IPv4 only). Formerly named vpn.
 //
-//	nordtv up   [-token T | -conf wg.conf] [-country IT] [-server it123.nordvpn.com] [-killswitch]
-//	nordtv down
-//	nordtv status
+//	vpn up   [-token T | -conf wg.conf] [-country IT] [-server it123.nordvpn.com] [-killswitch]
+//	vpn down
+//	vpn status
 //
 // Runs wireguard-go in userspace on /dev/net/tun, then sets up policy routing
 // (wg-quick style), DNS redirection and an optional kill switch via ip/iptables.
@@ -39,19 +39,19 @@ import (
 )
 
 const (
-	version  = "1.1.3"
-	ifName   = "nordtun"
+	version  = "1.2.0"
+	ifName   = "nordtun" // kept for compatibility with routes and cleanup written by releases through 1.1.3
 	fwMark   = 51820
 	table    = 51820
 	rulePref = 31000
-	stateDir = "/opt/nordtv"
-	chain    = "NORDTV"
+	stateDir = "/opt/vpn"
+	chain    = "NORDTV" // firewall names kept so an update can clean rules left by older releases
 	natChain = "NORDTV_DNS"
 
 	// runDir is root-only (0700, made by ensureRunDir) and in memory, so nothing in it outlives a restart and no
 	// other user can plant a file there. Up to 1.1.1 these files were in /tmp, which anyone can write to.
-	runDir     = "/dev/shm/nordtv.d"
-	lockFile   = runDir + "/lock"    // write-locked (fcntl) by `nordtv up` from its first step to its exit
+	runDir     = "/dev/shm/vpn.d"
+	lockFile   = runDir + "/lock"    // write-locked (fcntl) by `vpn up` from its first step to its exit
 	pidFile    = runDir + "/pid"     // written once the tunnel is up
 	serverFile = runDir + "/server"  // what it connected to
 	modeFile   = runDir + "/mode"    // full, or split and the AllowedIPs
@@ -156,7 +156,7 @@ func main() {
 		cmdDown()
 		os.RemoveAll(stateDir)
 		os.RemoveAll(runDir)
-		os.Remove("/dev/shm/nordtv") // where 1.0.0 to 1.1.1 ran from
+		os.Remove("/dev/shm/nordtv") // where nordtv 1.0.0 to 1.1.1 ran from
 		fmt.Println("removed", stateDir)
 	default:
 		usage()
@@ -165,23 +165,23 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
-  nordtv up [-token TOKEN | -conf file.conf] [-country CODE] [-server HOST] [-killswitch]
-            (token may also be stored in /opt/nordtv/token)
-  nordtv down
-  nordtv status
-  nordtv countries
+  vpn up [-token TOKEN | -conf file.conf] [-country CODE] [-server HOST] [-killswitch]
+            (token may also be stored in /opt/vpn/token)
+  vpn down
+  vpn status
+  vpn countries
 
-managed mode (settings in /opt/nordtv/config):
-  nordtv start [CC] [--no-ks|--ks]   start in background (optionally change country/kill switch)
-  nordtv stop | restart
-  nordtv set country CC | set killswitch on|off | set token TOKEN
-  nordtv set provider nordvpn|wireguard | set profile NAME
-  nordtv profile list | add NAME < file.conf | remove NAME   saved WireGuard configs
-  nordtv log [N]
-  nordtv state | status -json        machine-readable state (status adds public IP)
-  nordtv verify                      check the saved token against NordVPN
-  nordtv lookup HOST:PORT            look a server up past the tunnel and the DNS redirect, as a running tunnel does
-  nordtv version | uninstall`)
+managed mode (settings in /opt/vpn/config):
+  vpn start [CC] [--no-ks|--ks]   start in background (optionally change country/kill switch)
+  vpn stop | restart
+  vpn set country CC | set killswitch on|off | set token TOKEN
+  vpn set provider nordvpn|wireguard | set profile NAME
+  vpn profile list | add NAME < file.conf | remove NAME   saved WireGuard configs
+  vpn log [N]
+  vpn state | status -json        machine-readable state (status adds public IP)
+  vpn verify                      check the saved token against NordVPN
+  vpn lookup HOST:PORT            look a server up past the tunnel and the DNS redirect, as a running tunnel does
+  vpn version | uninstall`)
 	os.Exit(2)
 }
 
@@ -191,7 +191,7 @@ var httpc = &http.Client{Timeout: 20 * time.Second}
 
 func apiGet(u string, token string, out any) error {
 	req, _ := http.NewRequest("GET", u, nil)
-	req.Header.Set("User-Agent", "nordtv/"+version)
+	req.Header.Set("User-Agent", "vpn/"+version)
 	if token != "" {
 		req.SetBasicAuth("token", token)
 	}
@@ -298,7 +298,7 @@ func nordConf(token, countryCode, host string) (*wgConf, error) {
 				}
 			}
 			if id == 0 {
-				return nil, fmt.Errorf("unknown country code %q (see: nordtv countries)", countryCode)
+				return nil, fmt.Errorf("unknown country code %q (see: vpn countries)", countryCode)
 			}
 			q += "&filters[country_id]=" + strconv.Itoa(id)
 		}
@@ -481,7 +481,7 @@ func sh(args ...string) error {
 
 func shq(args ...string) { _ = sh(args...) } // best effort
 
-// upLock is the lock file `nordtv up` holds for its whole life, kept in a variable so the garbage collector never
+// upLock is the lock file `vpn up` holds for its whole life, kept in a variable so the garbage collector never
 // closes it. Closing any descriptor of that file would drop the lock, so `up` itself never calls lockHolder.
 var upLock *os.File
 
@@ -499,9 +499,9 @@ func cmdUp(args []string) {
 		log.Fatal(err)
 	}
 	if pid := legacyUp(); pid > 0 {
-		log.Fatalf("an older nordtv is running (pid %d); run 'nordtv down' first", pid)
+		log.Fatalf("an older vpn is running (pid %d); run 'vpn down' first", pid)
 	}
-	// The lock comes first, before any network call or rule: from here on `nordtv down` finds this process and stops
+	// The lock comes first, before any network call or rule: from here on `vpn down` finds this process and stops
 	// it, even while it is still waiting for the API or the endpoint, and a second `up` refuses to start, so two of
 	// them can never remove each other's routes and chains.
 	var err error
@@ -512,7 +512,7 @@ func cmdUp(args []string) {
 
 	// While connecting, a signal, or the -deadline passing, stops this process at once, removing whatever it has set
 	// up so far. The steps that change the system hold mu, so neither lands between two of them; once the tunnel is
-	// up, the main loop takes the signals over and the deadline no longer counts. `nordtv start` passes a deadline,
+	// up, the main loop takes the signals over and the deadline no longer counts. `vpn start` passes a deadline,
 	// so an `up` it started never connects after it reported a failure, even if `start` itself was killed.
 	var (
 		mu   sync.Mutex
@@ -574,7 +574,7 @@ func cmdUp(args []string) {
 			}
 		}
 		if *token == "" {
-			log.Fatal("need -token (or /opt/nordtv/token) or -conf")
+			log.Fatal("need -token (or /opt/vpn/token) or -conf")
 		}
 		// retry: at boot Wi-Fi may not be up yet
 		for i := 0; ; i++ {
@@ -1063,7 +1063,7 @@ func ensureRunDir() error {
 	return os.Chmod(runDir, 0700) // whatever the umask
 }
 
-// takeLock write-locks lockFile for this process, or says which `nordtv up` holds it.
+// takeLock write-locks lockFile for this process, or says which `vpn up` holds it.
 func takeLock() (*os.File, error) { return takeLockAt(lockFile) }
 
 func lockHolder() int { return lockHolderAt(lockFile) }
@@ -1077,7 +1077,7 @@ func takeLockAt(p string) (*os.File, error) {
 	if err := syscall.FcntlFlock(f.Fd(), syscall.F_SETLK, &lk); err != nil {
 		f.Close()
 		if pid := lockHolderAt(p); pid > 0 {
-			return nil, fmt.Errorf("already running (pid %d); run 'nordtv down' first", pid)
+			return nil, fmt.Errorf("already running (pid %d); run 'vpn down' first", pid)
 		}
 		return nil, fmt.Errorf("lock %s: %v", p, err)
 	}
@@ -1099,8 +1099,8 @@ func lockHolderAt(p string) int {
 	return int(lk.Pid)
 }
 
-// legacyUp is the pid of a `nordtv up` from 1.0.0 to 1.1.1 (no lock, its pid in /tmp), or 0. A pid file in /tmp can
-// be planted, so the process must really be `nordtv up`.
+// legacyUp is the pid of a `vpn up` from 1.0.0 to 1.1.1 (no lock, its pid in /tmp), or 0. A pid file in /tmp can
+// be planted, so the process must really be `vpn up`.
 func legacyUp() int {
 	b, err := os.ReadFile(legacyPidFile)
 	if err != nil {
@@ -1111,19 +1111,23 @@ func legacyUp() int {
 		return 0
 	}
 	cmdline, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
-	if err != nil || !isNordtvUp(cmdline) {
+	if err != nil || !isVpnUp(cmdline) {
 		return 0
 	}
 	return pid
 }
 
-// isNordtvUp tells whether a /proc/PID/cmdline is that of `nordtv up ...`.
-func isNordtvUp(cmdline []byte) bool {
+// isVpnUp tells whether a /proc/PID/cmdline is that of `vpn up ...` or a legacy `nordtv up ...`.
+func isVpnUp(cmdline []byte) bool {
 	args := strings.Split(string(cmdline), "\x00")
-	return len(args) >= 2 && path.Base(args[0]) == "nordtv" && args[1] == "up"
+	if len(args) < 2 || args[1] != "up" {
+		return false
+	}
+	base := path.Base(args[0])
+	return base == "vpn" || base == "nordtv"
 }
 
-// upPid is the pid of the running or connecting `nordtv up`, or 0.
+// upPid is the pid of the running or connecting `vpn up`, or 0.
 func upPid() int {
 	if pid := lockHolder(); pid > 0 {
 		return pid
@@ -1133,7 +1137,7 @@ func upPid() int {
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
-// running: the tunnel is up. connecting: a `nordtv up` is still on its way there (API, endpoint lookup).
+// running: the tunnel is up. connecting: a `vpn up` is still on its way there (API, endpoint lookup).
 func running() bool {
 	if lockHolder() > 0 {
 		return exists(pidFile)
@@ -1171,7 +1175,7 @@ func removeRunFiles() {
 	}
 }
 
-// cmdDown stops the `nordtv up` running or still connecting, and removes every rule, also when none is running.
+// cmdDown stops the `vpn up` running or still connecting, and removes every rule, also when none is running.
 func cmdDown() {
 	if pid := upPid(); pid > 0 && syscall.Kill(pid, syscall.SIGTERM) == nil {
 		if !waitDown(10 * time.Second) {
@@ -1187,7 +1191,7 @@ func cmdDown() {
 	os.Remove(giveUpFile) // switched off or restarted by hand: the next `up` waits the first time again
 }
 
-// waitDown waits until no `nordtv up` is left (an exited process holds no lock, so a zombie counts as gone).
+// waitDown waits until no `vpn up` is left (an exited process holds no lock, so a zombie counts as gone).
 func waitDown(d time.Duration) bool {
 	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
 		if upPid() == 0 {
@@ -1199,14 +1203,14 @@ func waitDown(d time.Duration) bool {
 
 func cmdStatus() {
 	if connecting() {
-		fmt.Printf("nordtv: connecting (pid %d)\n", upPid())
+		fmt.Printf("vpn: connecting (pid %d)\n", upPid())
 		return
 	}
 	if !running() {
-		fmt.Println("nordtv: down")
+		fmt.Println("vpn: down")
 		return
 	}
-	fmt.Printf("nordtv: up (pid %d) server %s\n", upPid(), readRun(serverFile))
+	fmt.Printf("vpn: up (pid %d) server %s\n", upPid(), readRun(serverFile))
 	c := cfgLoad()
 	fmt.Printf("settings: provider=%s profile=%s country=%s killswitch=%s\n", c["PROVIDER"], c["PROFILE"], c["COUNTRY"], c["KILLSWITCH"])
 	resp, err := httpc.Get("https://api.nordvpn.com/v1/helpers/ips/insights")

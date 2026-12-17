@@ -20,7 +20,7 @@ const (
 	profileDir = stateDir + "/profiles" // saved WireGuard configs, <name>.conf, 0600
 	maxConf    = 16 << 10
 	maxProfile = 20
-	// startWait is how long `nordtv start` waits for the tunnel. The Shard gives the whole command 90 s, which also
+	// startWait is how long `vpn start` waits for the tunnel. The Shard gives the whole command 90 s, which also
 	// covers stopping a running tunnel first and the public IP check after.
 	startWait = 40 * time.Second
 )
@@ -75,7 +75,7 @@ func cmdStart(args []string) {
 	if c["PROVIDER"] == "wireguard" {
 		// Check before taking a running tunnel down: a bad choice must not leave the TV without its VPN.
 		if !profileName.MatchString(c["PROFILE"]) {
-			fail(1, "no WireGuard profile chosen (nordtv set profile NAME)")
+			fail(1, "no WireGuard profile chosen (vpn set profile NAME)")
 		}
 		if _, err := parseConf(profilePath(c["PROFILE"])); err != nil {
 			fail(1, "profile "+c["PROFILE"]+":", err)
@@ -83,7 +83,7 @@ func cmdStart(args []string) {
 		upArgs = append(upArgs, "-conf", profilePath(c["PROFILE"]))
 	} else {
 		if !hasToken() {
-			fail(1, "no NordVPN token saved (nordtv set token TOKEN)")
+			fail(1, "no NordVPN token saved (vpn set token TOKEN)")
 		}
 		if c["COUNTRY"] != "" {
 			upArgs = append(upArgs, "-country", c["COUNTRY"])
@@ -176,7 +176,7 @@ func cmdSet(a []string) {
 		cfgSet("PROVIDER", a[1])
 	case "profile":
 		if _, err := os.Stat(profilePath(a[1])); !profileName.MatchString(a[1]) || err != nil {
-			fail(1, "no saved profile", a[1], "(nordtv profile list)")
+			fail(1, "no saved profile", a[1], "(vpn profile list)")
 		}
 		cfgSet("PROFILE", a[1])
 	case "token":
@@ -186,7 +186,7 @@ func cmdSet(a []string) {
 		fmt.Fprintln(os.Stderr, "unknown setting", a[0])
 		os.Exit(2)
 	}
-	fmt.Println("saved; apply with: nordtv restart")
+	fmt.Println("saved; apply with: vpn restart")
 }
 
 func cmdLog(a []string) {
@@ -248,7 +248,7 @@ func fail(code int, msg ...any) {
 	os.Exit(code)
 }
 
-// nordtv profile list | add NAME (the .conf on stdin) | remove NAME
+// vpn profile list | add NAME (the .conf on stdin) | remove NAME
 func cmdProfile(a []string) {
 	switch {
 	case len(a) == 1 && a[0] == "list":
@@ -302,7 +302,7 @@ type stateOut struct {
 	Ready      bool      `json:"ready"` // what the provider needs is saved: a token, or a valid chosen profile
 	Mode       string    `json:"mode,omitempty"`
 	Running    bool      `json:"running"`
-	Connecting bool      `json:"connecting"` // a `nordtv up` is on its way (API, endpoint lookup)
+	Connecting bool      `json:"connecting"` // a `vpn up` is on its way (API, endpoint lookup)
 	Version    string    `json:"version"`
 	Pid        int       `json:"pid,omitempty"`
 	Server     string    `json:"server,omitempty"`
@@ -394,9 +394,9 @@ func cmdVerify() {
 	json.NewEncoder(os.Stdout).Encode(out)
 }
 
-// secureState keeps /opt/nordtv root-only: root runs the binary from here and the token is a credential.
+// secureState keeps /opt/vpn root-only: root runs the binary from here and the token is a credential.
 // Folder 0700, everything in it 0600, the binary 0700. Files created later already get these modes. The binary,
-// and the Shard's install while it unpacks one (nordtv.new.XXXXXX), only ever get 0700: never 0600 for a moment.
+// and the Shard's install while it unpacks one (vpn.new.XXXXXX), only ever get 0700: never 0600 for a moment.
 func secureState() {
 	if os.Geteuid() != 0 {
 		return
@@ -421,7 +421,7 @@ func secureState() {
 		}
 		p := stateDir + "/" + e.Name()
 		os.Lchown(p, 0, 0)
-		if e.Name() == "nordtv" || strings.HasPrefix(e.Name(), "nordtv.new") {
+		if e.Name() == "vpn" || strings.HasPrefix(e.Name(), "vpn.new") {
 			os.Chmod(p, 0700)
 		} else {
 			os.Chmod(p, 0600)

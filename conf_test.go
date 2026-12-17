@@ -105,17 +105,22 @@ func TestProfileNames(t *testing.T) {
 	}
 }
 
-func TestIsNordtvUp(t *testing.T) {
+func TestIsVpnUp(t *testing.T) {
 	for cmdline, want := range map[string]bool{
-		"/dev/shm/nordtv\x00up\x00-country\x00IT\x00":       true, // 1.0.0 to 1.1.1
-		"/dev/shm/nordtv.d/nordtv\x00up\x00-killswitch\x00": true,
+		"/dev/shm/vpn.d/vpn\x00up\x00-killswitch\x00":       true, // 1.2.0
+		"/opt/vpn/vpn\x00up\x00":                            true,
+		"/dev/shm/nordtv\x00up\x00-country\x00IT\x00":       true, // nordtv 1.0.0 to 1.1.1
+		"/dev/shm/nordtv.d/nordtv\x00up\x00-killswitch\x00": true, // nordtv 1.1.2 to 1.1.3
 		"/opt/nordtv/nordtv\x00up\x00":                      true,
+		"/dev/shm/vpn.d/vpn\x00down\x00":                    false,
 		"/dev/shm/nordtv\x00down\x00":                       false,
 		"/bin/sh\x00-c\x00/dev/shm/nordtv up\x00":           false,
+		"/bin/sh\x00-c\x00/dev/shm/vpn.d/vpn up\x00":        false,
+		"/usr/bin/evil-vpn\x00up\x00":                       false,
 		"/usr/bin/evil-nordtv\x00up\x00":                    false,
 		"":                                                  false,
 	} {
-		if got := isNordtvUp([]byte(cmdline)); got != want {
+		if got := isVpnUp([]byte(cmdline)); got != want {
 			t.Errorf("%q: got %v", cmdline, got)
 		}
 	}
@@ -130,11 +135,11 @@ func TestEpReturn(t *testing.T) {
 	}
 }
 
-// The lock `nordtv up` takes: held by another process, it is seen (with that process's pid) and refused; a reader
+// The lock `vpn up` takes: held by another process, it is seen (with that process's pid) and refused; a reader
 // never takes it; once that process is gone, crashed or not, it is free.
 func TestUpLock(t *testing.T) {
-	if os.Getenv("NORDTV_HOLD_LOCK") != "" {
-		f, err := takeLockAt(os.Getenv("NORDTV_HOLD_LOCK"))
+	if os.Getenv("VPN_HOLD_LOCK") != "" {
+		f, err := takeLockAt(os.Getenv("VPN_HOLD_LOCK"))
 		if err != nil {
 			fmt.Println("ERR", err)
 			os.Exit(1)
@@ -149,7 +154,7 @@ func TestUpLock(t *testing.T) {
 		t.Fatalf("no file: holder %d", pid)
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestUpLock$")
-	cmd.Env = append(os.Environ(), "NORDTV_HOLD_LOCK="+p)
+	cmd.Env = append(os.Environ(), "VPN_HOLD_LOCK="+p)
 	stdin, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
 	if err := cmd.Start(); err != nil {

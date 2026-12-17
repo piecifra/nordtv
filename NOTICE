@@ -1,4 +1,4 @@
-nordtv statically links the following third-party code. Their notices follow.
+vpn statically links the following third-party code. Their notices follow.
 
 == wireguard-go (golang.zx2c4.com/wireguard), MIT
 

@@ -1,4 +1,4 @@
-module nordtv
+module github.com/piecifra/vpn-for-vetro
 
 go 1.26.0
 
